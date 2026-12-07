@@ -180,15 +180,17 @@ def _limma_moderated_t(Xa: np.ndarray, Xb: np.ndarray) -> tuple[np.ndarray, np.n
         # Fallback to ordinary t
         stat, pvalue = stats.ttest_ind(Xa, Xb, equal_var=True, nan_policy="omit")
         return np.asarray(stat), np.asarray(pvalue)
-    z = log_s2[finite]
-    e_z = z.mean()
-    var_z = z.var(ddof=1)
-    # Smyth 2004 eq 2.5: var_z ≈ trigamma(d0/2) + trigamma(d/2)
-    # Solve for d0 using inverse trigamma (Newton).
+    # Smyth 2004 eq 2.5 / limma ``fitFDist``: with
+    # e = log(s^2) - digamma(d/2) + log(d/2),
+    # var(e) ≈ trigamma(d0/2) + trigamma(d/2) and
+    # mean(e) ≈ log(s0^2) - digamma(d0/2) + log(d0/2).
     from scipy.special import polygamma
-    target = max(var_z - float(polygamma(1, d / 2)), 1e-8)
-    d0 = _inv_trigamma(target)
-    s0_2 = float(np.exp(e_z + float(polygamma(0, d / 2)) - float(polygamma(0, d0 / 2))))
+    e = log_s2[finite] - float(polygamma(0, d / 2)) + np.log(d / 2)
+    e_mean = e.mean()
+    target = max(e.var(ddof=1) - float(polygamma(1, d / 2)), 1e-8)
+    # trigamma(d0/2) = target, solved for d0/2 by Newton iteration.
+    d0 = 2.0 * _inv_trigamma(target)
+    s0_2 = float(np.exp(e_mean + float(polygamma(0, d0 / 2)) - np.log(d0 / 2)))
     # Moderated variance
     s_tilde2 = (d0 * s0_2 + d * s2) / (d0 + d)
     se = np.sqrt(s_tilde2 * (1.0 / na + 1.0 / nb))
